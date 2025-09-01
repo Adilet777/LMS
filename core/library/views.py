@@ -51,6 +51,47 @@ class CourseBookDetailView(generics.RetrieveUpdateDestroyAPIView):
     permission_classes = [permissions.IsAdminUser]
 
 
+class CourseBooksListView(generics.ListAPIView):
+    """
+    API возвращает список книг, связанных с определенным курсом
+    GET /api/library/courses/{course_id}/books/
+    """
+    serializer_class = BookSerializer  # Используем сериализатор книг
+    permission_classes = [permissions.IsAuthenticatedOrReadOnly]
+    pagination_class = CustomPagination
+    filter_backends = [DjangoFilterBackend, filters.SearchFilter, filters.OrderingFilter]
+    filterset_fields = ['subject', 'education_level', 'is_required']
+    search_fields = ['title', 'author', 'subject']
+    ordering_fields = ['title', 'author', 'subject', 'created_at']
+
+    def get_queryset(self):
+        course_id = self.kwargs['course_id']
+
+        # Получаем ID всех книг, связанных с этим курсом
+        course_book_ids = CourseBook.objects.filter(course_id=course_id).values_list('book_id', flat=True)
+
+        # Проверяем права доступа
+        if not self.request.user.is_staff:
+            from courses.models import Course  # Импортируем модель курса
+            # Проверяем, что пользователь является студентом этого курса
+            if not Course.objects.filter(id=course_id, students=self.request.user).exists():
+                raise permissions.PermissionDenied("У вас нет доступа к этому курсу")
+
+        # Возвращаем книги с фильтрацией
+        queryset = Book.objects.filter(id__in=course_book_ids)
+
+        # Применяем фильтры как в BookListCreateView
+        education_level = self.request.query_params.get('education_level')
+        if education_level:
+            queryset = queryset.filter(education_level=education_level)
+
+        is_required = self.request.query_params.get('is_required')
+        if is_required:
+            queryset = queryset.filter(is_required=is_required.lower() == 'true')
+
+        return queryset
+
+
 class CourseBooksDetailedView(generics.ListAPIView):
     """
     API возвращает книги с дополнительной информацией о связи с курсом
@@ -71,3 +112,7 @@ class CourseBooksDetailedView(generics.ListAPIView):
             queryset = queryset.filter(course__students=self.request.user)
 
         return queryset
+
+
+
+
